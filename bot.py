@@ -89,7 +89,7 @@ async def on_ready():
     history_checked = True
 
     for channel_id in CHANNEL_IDS:
-        channel = bot.get_channel(channel_id)
+        channel = await bot.fetch_channel(channel_id)
 
         if channel is None:
             print("Canal não encontrado:", channel_id)
