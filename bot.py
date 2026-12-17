@@ -71,4 +71,6 @@ async def on_message(message):
                 )
             )
 
+import os
+
 bot.run("MTU4Mjg4NzcxNTk5OTg0NjYxMg.GfJ61_.F-Zft8fyPXZ6lxD6SuBz5bSKIMdMbSrkJQtPOQ")
