@@ -1,7 +1,7 @@
 import discord
 import os
 
-TOKEN = os.getenv("MTU4Mjg4NzcxNTk5OTg0NjYxMg.Gupq8V.9MX4u-IvXz7criXksweecXoS_OFy0JC5HT7H-Q")
+TOKEN = os.getenv("MTU4Mjg4NzcxNTk5OTg0NjYxMg.GT42OY.0YHCnADMmP59KyyROUuIt04TDnUlYZfBBh8lSc")
 
 CHANNEL_IDS = {
     1577598629999415347,
@@ -73,4 +73,4 @@ async def on_message(message):
 
 import os
 
-bot.run("MTU4Mjg4NzcxNTk5OTg0NjYxMg.Gupq8V.9MX4u-IvXz7criXksweecXoS_OFy0JC5HT7H-Q")
+bot.run("MTU4Mjg4NzcxNTk5OTg0NjYxMg.GT42OY.0YHCnADMmP59KyyROUuIt04TDnUlYZfBBh8lSc")
