@@ -34,8 +34,8 @@ async def on_ready():
 @bot.event
 async def on_message(message):
 
-    if message.author == bot.user or message.webhook_id:
-        return
+if message.author == bot.user:
+    return
 
     print("Mensagem recebida:", message.content)
 
