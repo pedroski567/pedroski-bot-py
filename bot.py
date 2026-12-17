@@ -24,20 +24,14 @@ GAME_ROLES = {
 
 GAME_KEYWORDS = {
     "brawl stars": ["brawl stars"],
-    "fortnite": ["fortnite", "v-bucks"],
-    "counter-strike": ["counter-strike", "cs2"],
-    "roblox": ["roblox"],
+    "fortnite": ["fortnite", "v-bucks", "battle royale"],
+    "counter-strike": ["counter-strike 2", "cs2", "faceit", "premier"],
+    "roblox": ["roblox", "robux"],
     "rocket league": ["rocket league"],
-    "valorant": ["valorant"],
-    "minecraft": [
-        "minecraft",
-        "java skins",
-        "character creator",
-        "ice balls",
-        "ice hotel"
-    ],
-    "among us": ["among us"],
-    "chess.com": ["chess.com"]
+    "valorant": ["valorant", "operation nightfall"],
+    "minecraft": ["minecraft", "java", "bedrock"],
+    "among us": ["among us", "crewmates"],
+    "chess.com": ["chess.com", "brilliant", "blitz", "rapid", "bullet"]
 }
 
 intents = discord.Intents.default()
