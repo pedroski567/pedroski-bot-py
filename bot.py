@@ -104,8 +104,38 @@ async def on_ready():
 
 
 @bot.event
-async def on_message(message):
-    await process_message(message)
+async def on_ready():
+    global history_checked
 
+    print(f"Bot online: {bot.user}")
 
-bot.run(TOKEN)
+    if history_checked:
+        return
+
+    history_checked = True
+
+    for channel_id in CHANNEL_IDS:
+
+        channel = bot.get_channel(channel_id)
+
+        if channel is None:
+            try:
+                channel = await bot.fetch_channel(channel_id)
+            except discord.Forbidden:
+                print(f"Sem acesso ao canal: {channel_id}")
+                continue
+            except discord.NotFound:
+                print(f"Canal não encontrado: {channel_id}")
+                continue
+
+        print("A analisar mensagens antigas...")
+
+        try:
+            async for message in channel.history(limit=100, oldest_first=True):
+                await process_message(message)
+
+        except discord.Forbidden:
+            print(f"Sem permissão para ler histórico: {channel_id}")
+            continue
+
+    print("Análise das mensagens antigas concluída!")
