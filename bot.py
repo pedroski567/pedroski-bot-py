@@ -68,7 +68,7 @@ async def process_message(message):
             role = message.guild.get_role(role_id)
 
             if role:
-                await message.reply(
+                await message.channel.send(
                     role.mention,
                     allowed_mentions=discord.AllowedMentions(
                         roles=True,
