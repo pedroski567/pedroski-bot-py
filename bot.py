@@ -22,6 +22,24 @@ GAME_ROLES = {
     "chess.com": 1580700393325994065
 }
 
+GAME_KEYWORDS = {
+    "brawl stars": ["brawl stars"],
+    "fortnite": ["fortnite", "v-bucks"],
+    "counter-strike": ["counter-strike", "cs2"],
+    "roblox": ["roblox"],
+    "rocket league": ["rocket league"],
+    "valorant": ["valorant"],
+    "minecraft": [
+        "minecraft",
+        "java skins",
+        "character creator",
+        "ice balls",
+        "ice hotel"
+    ],
+    "among us": ["among us"],
+    "chess.com": ["chess.com"]
+}
+
 intents = discord.Intents.default()
 intents.message_content = True
 
@@ -50,8 +68,9 @@ async def process_message(message):
             content += " " + field.name.lower()
             content += " " + field.value.lower()
 
-    for game, role_id in GAME_ROLES.items():
-        if game in content:
+    for game, keywords in GAME_KEYWORDS.items():
+        if any(keyword in content for keyword in keywords):
+            role_id = GAME_ROLES[game]
             role = message.guild.get_role(role_id)
 
             if role:
