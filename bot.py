@@ -1,8 +1,11 @@
+
 import os
 import discord
-import os
 
-TOKEN = os.getenv("MTU4Mjg4NzcxNTk5OTg0NjYxMg.Gyclr9.lXZjTmzzc1jP-ECmgNPS8HCVKD8femeOv7KqBo")
+TOKEN = os.getenv("DISCORD_TOKEN")
+
+if not TOKEN:
+    raise RuntimeError("DISCORD_TOKEN não está configurado")
 
 CHANNEL_IDS = {
     1577598629999415347,
@@ -28,7 +31,6 @@ bot = discord.Client(intents=intents)
 @bot.event
 async def on_ready():
     print(f"Bot online: {bot.user}")
-
 
 @bot.event
 async def on_message(message):
@@ -72,11 +74,4 @@ async def on_message(message):
                 )
             )
 
-import os
-
-TOKEN = os.getenv("MTU4Mjg4NzcxNTk5OTg0NjYxMg.Gyclr9.lXZjTmzzc1jP-ECmgNPS8HCVKD8femeOv7KqBo")
-
-if not TOKEN:
-    raise RuntimeError("MTU4Mjg4NzcxNTk5OTg0NjYxMg.GT42OY.0YHCnADMmP59KyyROUuIt04TDnUlYZfBBh8lSc")
-
-bot.run("MTU4Mjg4NzcxNTk5OTg0NjYxMg.Gyclr9.lXZjTmzzc1jP-ECmgNPS8HCVKD8femeOv7KqBo")
+bot.run(TOKEN)
