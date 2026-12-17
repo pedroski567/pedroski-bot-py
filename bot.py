@@ -73,4 +73,9 @@ async def on_message(message):
 
 import os
 
+TOKEN = os.getenv("MTU4Mjg4NzcxNTk5OTg0NjYxMg.Gyclr9.lXZjTmzzc1jP-ECmgNPS8HCVKD8femeOv7KqBo")
+
+if not TOKEN:
+    raise RuntimeError("MTU4Mjg4NzcxNTk5OTg0NjYxMg.GT42OY.0YHCnADMmP59KyyROUuIt04TDnUlYZfBBh8lSc")
+
 bot.run("MTU4Mjg4NzcxNTk5OTg0NjYxMg.Gyclr9.lXZjTmzzc1jP-ECmgNPS8HCVKD8femeOv7KqBo")
