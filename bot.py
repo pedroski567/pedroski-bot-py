@@ -1,3 +1,4 @@
+
 import os
 import discord
 
@@ -27,16 +28,12 @@ intents.message_content = True
 
 bot = discord.Client(intents=intents)
 
-@bot.event
-async def on_ready():
-    print(f"Bot online: {bot.user}")
+history_checked = False
 
-@bot.event
-async def on_message(message):
+
+async def process_message(message):
     if message.author == bot.user:
         return
-
-    print("Mensagem recebida:", message.content)
 
     if message.guild is None:
         return
@@ -54,22 +51,49 @@ async def on_message(message):
             content += " " + field.name.lower()
             content += " " + field.value.lower()
 
-    found_roles = set()
-
     for game, role_id in GAME_ROLES.items():
         if game in content:
-            found_roles.add(role_id)
+            role = message.guild.get_role(role_id)
 
-    for role_id in found_roles:
-        role = message.guild.get_role(role_id)
-
-        if role:
-            await message.reply(
-                role.mention,
-                allowed_mentions=discord.AllowedMentions(
-                    roles=True,
-                    everyone=False
+            if role:
+                await message.reply(
+                    role.mention,
+                    allowed_mentions=discord.AllowedMentions(
+                        roles=True,
+                        everyone=False
+                    )
                 )
-            )
+
+
+@bot.event
+async def on_ready():
+    global history_checked
+
+    print(f"Bot online: {bot.user}")
+
+    if history_checked:
+        return
+
+    history_checked = True
+
+    for channel_id in CHANNEL_IDS:
+        channel = bot.get_channel(channel_id)
+
+        if channel is None:
+            print("Canal não encontrado:", channel_id)
+            continue
+
+        print("A analisar mensagens antigas...")
+
+        async for message in channel.history(limit=100, oldest_first=True):
+            await process_message(message)
+
+    print("Análise das mensagens antigas concluída!")
+
+
+@bot.event
+async def on_message(message):
+    await process_message(message)
+
 
 bot.run(TOKEN)
