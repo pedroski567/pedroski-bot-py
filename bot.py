@@ -24,7 +24,7 @@ GAME_ROLES = {
 
 GAME_KEYWORDS = {
     "brawl stars": ["brawl stars", "brawl"],
-    "fortnite": ["fortnite", "v-bucks", "battle royale"],
+    "fortnite": ["fortnite", "v-bucks", "battle royale", "reload"],
     "counter-strike": ["counter-strike 2", "cs2", "faceit", "premier"],
     "roblox": ["roblox", "robux"],
     "rocket league": ["rocket league"],
