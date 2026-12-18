@@ -23,13 +23,13 @@ GAME_ROLES = {
 }
 
 GAME_KEYWORDS = {
-    "brawl stars": ["brawl stars"],
+    "brawl stars": ["brawl stars", "brawl"],
     "fortnite": ["fortnite", "v-bucks", "battle royale"],
     "counter-strike": ["counter-strike 2", "cs2", "faceit", "premier"],
     "roblox": ["roblox", "robux"],
     "rocket league": ["rocket league"],
     "valorant": ["valorant", "operation nightfall"],
-    "minecraft": ["minecraft", "java", "bedrock"],
+    "minecraft": ["minecraft", "java", "bedrock", "marketplace"],
     "among us": ["among us", "crewmates"],
     "chess.com": ["chess.com", "brilliant", "blitz", "rapid", "bullet"]
 }
