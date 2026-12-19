@@ -1,3 +1,4 @@
+
 import os
 import discord
 
@@ -39,10 +40,15 @@ intents.message_content = True
 
 bot = discord.Client(intents=intents)
 
-history_checked = False
+
+@bot.event
+async def on_ready():
+    print(f"Bot online: {bot.user}")
+    print("A aguardar mensagens novas...")
 
 
-async def process_message(message):
+@bot.event
+async def on_message(message):
     if message.author == bot.user:
         return
 
@@ -74,44 +80,6 @@ async def process_message(message):
                         everyone=False
                     )
                 )
-
-
-@bot.event
-async def on_ready():
-    global history_checked
-
-    print(f"Bot online: {bot.user}")
-
-    if history_checked:
-        return
-
-    history_checked = True
-
-    for channel_id in CHANNEL_IDS:
-        try:
-            channel = bot.get_channel(channel_id)
-
-            if channel is None:
-                channel = await bot.fetch_channel(channel_id)
-
-            print("A analisar mensagens antigas...")
-
-            async for message in channel.history(
-                limit=100,
-                oldest_first=True
-            ):
-                await process_message(message)
-
-        except discord.Forbidden:
-            print(f"Sem permissões no canal: {channel_id}")
-
-        except discord.NotFound:
-            print(f"Canal não encontrado: {channel_id}")
-
-        except discord.HTTPException as error:
-            print(f"Erro ao ler canal: {error}")
-
-    print("Análise das mensagens antigas concluída!")
 
 
 bot.run(TOKEN)
