@@ -2,6 +2,8 @@ import os
 import sqlite3
 import time
 import asyncio
+import random
+from datetime import datetime, timezone
 
 import discord
 from discord.ext import commands, tasks
@@ -29,6 +31,21 @@ DATABASE_PATH = os.getenv("DATABASE_PATH", "gaming_bot.db")
 
 # Player request duration: 30 minutes
 REQUEST_DURATION = 30 * 60
+
+# Economy and XP settings
+STARTING_COINS = 100
+DAILY_MIN_COINS = 50
+DAILY_MAX_COINS = 100
+XP_MESSAGE_COOLDOWN = 60
+XP_MIN_PER_MESSAGE = 5
+XP_MAX_PER_MESSAGE = 15
+
+# Profile titles shown by the bot (no Discord Nitro needed).
+SHOP_ITEMS = {
+    "1": {"name": "Elite Title", "price": 250, "title": "Elite"},
+    "2": {"name": "Legend Title", "price": 500, "title": "Legend"},
+    "3": {"name": "Champion Title", "price": 750, "title": "Champion"},
+}
 
 
 # ==========================================
@@ -124,6 +141,51 @@ def initialize_database():
         connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_player_author_status
             ON player_requests (author_id, status)
+        """)
+
+
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS economy_users (
+                guild_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                coins INTEGER NOT NULL DEFAULT 100,
+                xp INTEGER NOT NULL DEFAULT 0,
+                last_daily REAL NOT NULL DEFAULT 0,
+                daily_streak INTEGER NOT NULL DEFAULT 0,
+                total_spent INTEGER NOT NULL DEFAULT 0,
+                total_purchases INTEGER NOT NULL DEFAULT 0,
+                last_xp_at REAL NOT NULL DEFAULT 0,
+                profile_title TEXT,
+                PRIMARY KEY (guild_id, user_id)
+            )
+        """)
+
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS economy_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                amount INTEGER NOT NULL,
+                transaction_type TEXT NOT NULL,
+                description TEXT NOT NULL,
+                related_user_id INTEGER,
+                created_at REAL NOT NULL
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_transactions_user
+            ON economy_transactions (guild_id, user_id, created_at)
+        """)
+
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS user_achievements (
+                guild_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                achievement_key TEXT NOT NULL,
+                unlocked_at REAL NOT NULL,
+                PRIMARY KEY (guild_id, user_id, achievement_key)
+            )
         """)
 
         connection.commit()
@@ -357,11 +419,94 @@ def expire_old_requests():
         connection.close()
 
 
+
+# ==========================================
+# ECONOMY AND XP DATABASE HELPERS
+# ==========================================
+
+def ensure_economy_user(guild_id, user_id):
+    connection = get_database()
+    try:
+        connection.execute("""
+            INSERT OR IGNORE INTO economy_users (guild_id, user_id, coins)
+            VALUES (?, ?, ?)
+        """, (guild_id, user_id, STARTING_COINS))
+        connection.commit()
+        row = connection.execute("""
+            SELECT * FROM economy_users
+            WHERE guild_id = ? AND user_id = ?
+        """, (guild_id, user_id)).fetchone()
+        return dict(row)
+    finally:
+        connection.close()
+
+
+def get_level(xp):
+    level = 0
+    while xp >= 100 * (level + 1) ** 2:
+        level += 1
+    return level
+
+
+def add_transaction(guild_id, user_id, amount, transaction_type,
+                    description, related_user_id=None, connection=None):
+    own_connection = connection is None
+    if own_connection:
+        connection = get_database()
+    try:
+        connection.execute("""
+            INSERT INTO economy_transactions (
+                guild_id, user_id, amount, transaction_type,
+                description, related_user_id, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (
+            guild_id, user_id, amount, transaction_type,
+            description, related_user_id, time.time()
+        ))
+        if own_connection:
+            connection.commit()
+    finally:
+        if own_connection:
+            connection.close()
+
+
+def unlock_achievement(guild_id, user_id, key):
+    connection = get_database()
+    try:
+        cursor = connection.execute("""
+            INSERT OR IGNORE INTO user_achievements
+            (guild_id, user_id, achievement_key, unlocked_at)
+            VALUES (?, ?, ?, ?)
+        """, (guild_id, user_id, key, time.time()))
+        connection.commit()
+        return cursor.rowcount > 0
+    finally:
+        connection.close()
+
+
+def check_economy_achievements(guild_id, user_id):
+    user = ensure_economy_user(guild_id, user_id)
+    checks = [
+        (user["coins"] >= 1000, "rich_player"),
+        (user["total_spent"] >= 5000, "big_spender"),
+        (user["daily_streak"] >= 7, "loyal_member"),
+        (get_level(user["xp"]) >= 10, "level_10"),
+        (get_level(user["xp"]) >= 25, "veteran"),
+        (user["total_purchases"] >= 5, "collector"),
+    ]
+    newly_unlocked = []
+    for condition, key in checks:
+        if condition and unlock_achievement(guild_id, user_id, key):
+            newly_unlocked.append(key)
+    return newly_unlocked
+
+
 initialize_database()
 
 
 # ==========================================
 # PLAYER FINDER EMBED
+
 # ==========================================
 
 def create_request_embed(
@@ -686,8 +831,7 @@ async def help_command(ctx):
         name="Gaming",
         value=(
             "`!find` - Find players\n"
-            "`!quiz` - Gaming quiz (coming soon)\n"
-            "`!tournament` - Tournament management (coming soon)"
+            "`!tournament` - Tournament management (staff only, coming soon)"
         ),
         inline=False
     )
@@ -706,14 +850,15 @@ async def help_command(ctx):
     embed.add_field(
         name="Economy and XP",
         value=(
-            "`!balance` - Check coins (coming soon)\n"
-            "`!dailycoins` - Daily coins (coming soon)\n"
-            "`!transfer` - Transfer coins (coming soon)\n"
-            "`!shop` - View the shop (coming soon)\n"
-            "`!rank` - View XP and level (coming soon)\n"
-            "`!leaderboard` - View rankings (coming soon)\n"
-            "`!achievements` - View achievements (coming soon)\n"
-            "`!daily` - View daily challenge (coming soon)"
+            "`!balance [member]` - Check Coins\n"
+            "`!dailycoins` - Claim 50-100 Coins every 24 hours\n"
+            "`!transfer @member amount [reason]` - Admins only\n"
+            "`!shop` - View available items\n"
+            "`!buy item_id` - Buy a shop item\n"
+            "`!transactions [member]` - View transaction history\n"
+            "`!rank [member]` - View XP and level\n"
+            "`!leaderboard` - View XP rankings\n"
+            "`!achievements [member]` - View achievements"
         ),
         inline=False
     )
@@ -804,6 +949,12 @@ async def profile_command(
         value=str(member.id),
         inline=True
     )
+
+    economy_user = ensure_economy_user(ctx.guild.id, member.id)
+    embed.add_field(name="Coins", value=f"{economy_user['coins']:,}", inline=True)
+    embed.add_field(name="Level", value=str(get_level(economy_user["xp"])), inline=True)
+    if economy_user["profile_title"]:
+        embed.add_field(name="Title", value=economy_user["profile_title"], inline=True)
 
     embed.add_field(
         name="Account Created",
@@ -1283,6 +1434,322 @@ async def find_command(ctx):
             "⏰ Player Finder timed out. "
             "Please try again with `!find`."
         )
+
+
+
+# ==========================================
+# ECONOMY COMMANDS
+# ==========================================
+
+@bot.command(name="balance")
+@commands.guild_only()
+async def balance_command(ctx, member: discord.Member = None):
+    member = member or ctx.author
+    user = ensure_economy_user(ctx.guild.id, member.id)
+    embed = discord.Embed(
+        title=f"💰 {member.display_name}'s Balance",
+        description=f"**{user['coins']:,} Coins**",
+        color=discord.Color.gold()
+    )
+    embed.set_thumbnail(url=member.display_avatar.url)
+    await ctx.send(embed=embed)
+
+
+@bot.command(name="dailycoins")
+@commands.guild_only()
+async def dailycoins_command(ctx):
+    user = ensure_economy_user(ctx.guild.id, ctx.author.id)
+    now = time.time()
+    remaining = 24 * 60 * 60 - (now - user["last_daily"])
+    if remaining > 0:
+        hours = int(remaining // 3600)
+        minutes = int((remaining % 3600) // 60)
+        await ctx.send(f"⏳ You can claim your daily reward again in **{hours}h {minutes}m**.")
+        return
+
+    reward = random.randint(DAILY_MIN_COINS, DAILY_MAX_COINS)
+    streak = user["daily_streak"] + 1 if user["last_daily"] and now - user["last_daily"] <= 48 * 3600 else 1
+
+    connection = get_database()
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("""
+            UPDATE economy_users
+            SET coins = coins + ?, last_daily = ?, daily_streak = ?
+            WHERE guild_id = ? AND user_id = ?
+        """, (reward, now, streak, ctx.guild.id, ctx.author.id))
+        add_transaction(ctx.guild.id, ctx.author.id, reward, "daily",
+                        "Daily coin reward", connection=connection)
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+    unlocked = check_economy_achievements(ctx.guild.id, ctx.author.id)
+    updated = ensure_economy_user(ctx.guild.id, ctx.author.id)
+    result = f"🎁 You received **{reward} Coins**! Your balance is now **{updated['coins']:,} Coins**."
+    if "loyal_member" in unlocked:
+        result += "\n🏆 Achievement unlocked: **Loyal Member**!"
+    if "rich_player" in unlocked:
+        result += "\n🏆 Achievement unlocked: **Rich Player**!"
+    await ctx.send(result)
+
+
+@bot.command(name="transfer")
+@commands.guild_only()
+@commands.has_permissions(administrator=True)
+async def transfer_command(ctx, member: discord.Member, amount: int, *, reason="Admin coin grant"):
+    if member.bot or member.id == ctx.author.id:
+        await ctx.send("❌ Choose another server member, not yourself or a bot.")
+        return
+    if not 1 <= amount <= 1000000:
+        await ctx.send("❌ Enter an amount between 1 and 1,000,000.")
+        return
+
+    ensure_economy_user(ctx.guild.id, member.id)
+    connection = get_database()
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("""
+            UPDATE economy_users SET coins = coins + ?
+            WHERE guild_id = ? AND user_id = ?
+        """, (amount, ctx.guild.id, member.id))
+        add_transaction(
+            ctx.guild.id, member.id, amount, "admin_grant",
+            f"Granted by {ctx.author}: {reason}",
+            related_user_id=ctx.author.id, connection=connection
+        )
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+    check_economy_achievements(ctx.guild.id, member.id)
+    await ctx.send(
+        f"💰 {member.mention} received **{amount:,} Coins** from an administrator.\n"
+        f"Reason: {reason}",
+        allowed_mentions=discord.AllowedMentions(users=False)
+    )
+
+
+@bot.command(name="shop")
+@commands.guild_only()
+async def shop_command(ctx):
+    embed = discord.Embed(
+        title="🛒 Community Shop",
+        description="These profile titles appear on your bot profile. No Discord Nitro is needed.",
+        color=discord.Color.blurple()
+    )
+    for item_id, item in SHOP_ITEMS.items():
+        embed.add_field(
+            name=f"#{item_id} — {item['name']}",
+            value=f"**{item['price']:,} Coins**",
+            inline=True
+        )
+    embed.set_footer(text="Use !buy <item_id> to purchase an item.")
+    await ctx.send(embed=embed)
+
+
+@bot.command(name="buy")
+@commands.guild_only()
+async def buy_command(ctx, item_id: str):
+    item = SHOP_ITEMS.get(item_id)
+    if not item:
+        await ctx.send("❌ That item does not exist. Use `!shop` to see item IDs.")
+        return
+
+    ensure_economy_user(ctx.guild.id, ctx.author.id)
+    connection = get_database()
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        user = connection.execute("""
+            SELECT coins FROM economy_users
+            WHERE guild_id = ? AND user_id = ?
+        """, (ctx.guild.id, ctx.author.id)).fetchone()
+
+        if not user or user["coins"] < item["price"]:
+            connection.rollback()
+            await ctx.send("❌ You do not have enough Coins.")
+            return
+
+        connection.execute("""
+            UPDATE economy_users
+            SET coins = coins - ?, total_spent = total_spent + ?,
+                total_purchases = total_purchases + 1, profile_title = ?
+            WHERE guild_id = ? AND user_id = ?
+        """, (item["price"], item["price"], item["title"], ctx.guild.id, ctx.author.id))
+        add_transaction(
+            ctx.guild.id, ctx.author.id, -item["price"], "purchase",
+            f"Purchased {item['name']}", connection=connection
+        )
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+    first_purchase = unlock_achievement(ctx.guild.id, ctx.author.id, "first_purchase")
+    newly_unlocked = check_economy_achievements(ctx.guild.id, ctx.author.id)
+    response = f"✅ You purchased **{item['name']}** for **{item['price']:,} Coins**!\nYour profile title is now **{item['title']}**."
+    if first_purchase:
+        response += "\n🏆 Achievement unlocked: **First Purchase**!"
+    if "collector" in newly_unlocked:
+        response += "\n🏆 Achievement unlocked: **Collector**!"
+    if "big_spender" in newly_unlocked:
+        response += "\n🏆 Achievement unlocked: **Big Spender**!"
+    await ctx.send(response)
+
+
+@bot.command(name="transactions")
+@commands.guild_only()
+async def transactions_command(ctx, member: discord.Member = None):
+    member = member or ctx.author
+    ensure_economy_user(ctx.guild.id, member.id)
+    connection = get_database()
+    try:
+        rows = connection.execute("""
+            SELECT amount, description, created_at
+            FROM economy_transactions
+            WHERE guild_id = ? AND user_id = ?
+            ORDER BY created_at DESC LIMIT 10
+        """, (ctx.guild.id, member.id)).fetchall()
+    finally:
+        connection.close()
+
+    embed = discord.Embed(
+        title=f"📜 {member.display_name}'s Recent Transactions",
+        color=discord.Color.blurple()
+    )
+    if not rows:
+        embed.description = "No transactions recorded yet."
+    else:
+        lines = []
+        for row in rows:
+            amount = row["amount"]
+            sign = "+" if amount > 0 else ""
+            stamp = datetime.fromtimestamp(row["created_at"], tz=timezone.utc)
+            relative = discord.utils.format_dt(stamp, style="R")
+            lines.append(f"**{sign}{amount:,} Coins** — {row['description']} ({relative})")
+        embed.description = "\n".join(lines)
+    await ctx.send(embed=embed)
+
+
+# ==========================================
+# XP, LEVELS AND ACHIEVEMENTS
+# ==========================================
+
+@bot.command(name="rank")
+@commands.guild_only()
+async def rank_command(ctx, member: discord.Member = None):
+    member = member or ctx.author
+    user = ensure_economy_user(ctx.guild.id, member.id)
+    level = get_level(user["xp"])
+    next_level_xp = 100 * (level + 1) ** 2
+    embed = discord.Embed(
+        title=f"⭐ {member.display_name}'s Rank",
+        color=discord.Color.blurple()
+    )
+    embed.set_thumbnail(url=member.display_avatar.url)
+    embed.add_field(name="Level", value=str(level), inline=True)
+    embed.add_field(name="Total XP", value=f"{user['xp']:,}", inline=True)
+    embed.add_field(name="XP to next level", value=f"{next_level_xp - user['xp']:,}", inline=True)
+    embed.add_field(name="Profile Title", value=user["profile_title"] or "None", inline=False)
+    await ctx.send(embed=embed)
+
+
+@bot.command(name="leaderboard")
+@commands.guild_only()
+async def leaderboard_command(ctx):
+    connection = get_database()
+    try:
+        rows = connection.execute("""
+            SELECT user_id, xp FROM economy_users
+            WHERE guild_id = ? ORDER BY xp DESC, user_id ASC LIMIT 10
+        """, (ctx.guild.id,)).fetchall()
+    finally:
+        connection.close()
+
+    embed = discord.Embed(title="🏆 XP Leaderboard", color=discord.Color.gold())
+    if not rows:
+        embed.description = "No XP rankings yet. Chat to start earning XP!"
+    else:
+        lines = []
+        for position, row in enumerate(rows, start=1):
+            member = ctx.guild.get_member(row["user_id"])
+            name = member.display_name if member else f"User {row['user_id']}"
+            lines.append(f"**{position}.** {name} — Level {get_level(row['xp'])} ({row['xp']:,} XP)")
+        embed.description = "\n".join(lines)
+    await ctx.send(embed=embed)
+
+
+@bot.command(name="achievements")
+@commands.guild_only()
+async def achievements_command(ctx, member: discord.Member = None):
+    member = member or ctx.author
+    ensure_economy_user(ctx.guild.id, member.id)
+    check_economy_achievements(ctx.guild.id, member.id)
+
+    names = {
+        "first_purchase": ("First Purchase", "Make your first shop purchase."),
+        "collector": ("Collector", "Buy 5 shop items."),
+        "rich_player": ("Rich Player", "Reach a balance of 1,000 Coins."),
+        "big_spender": ("Big Spender", "Spend 5,000 Coins in the shop."),
+        "loyal_member": ("Loyal Member", "Claim daily Coins 7 days in a row."),
+        "level_10": ("Level Up", "Reach level 10."),
+        "veteran": ("Veteran", "Reach level 25."),
+    }
+    connection = get_database()
+    try:
+        rows = connection.execute("""
+            SELECT achievement_key FROM user_achievements
+            WHERE guild_id = ? AND user_id = ?
+        """, (ctx.guild.id, member.id)).fetchall()
+    finally:
+        connection.close()
+
+    unlocked = {row["achievement_key"] for row in rows}
+    lines = []
+    for key, (name, description) in names.items():
+        marker = "🏆" if key in unlocked else "🔒"
+        lines.append(f"{marker} **{name}** — {description}")
+    embed = discord.Embed(
+        title=f"🎖️ {member.display_name}'s Achievements",
+        description="\n".join(lines),
+        color=discord.Color.gold()
+    )
+    await ctx.send(embed=embed)
+
+
+@bot.listen("on_message")
+async def award_message_xp(message):
+    if message.guild is None or message.author.bot or message.content.startswith("!"):
+        return
+
+    ensure_economy_user(message.guild.id, message.author.id)
+    now = time.time()
+    connection = get_database()
+    try:
+        row = connection.execute("""
+            SELECT last_xp_at FROM economy_users
+            WHERE guild_id = ? AND user_id = ?
+        """, (message.guild.id, message.author.id)).fetchone()
+
+        if row and now - row["last_xp_at"] >= XP_MESSAGE_COOLDOWN:
+            amount = random.randint(XP_MIN_PER_MESSAGE, XP_MAX_PER_MESSAGE)
+            connection.execute("""
+                UPDATE economy_users SET xp = xp + ?, last_xp_at = ?
+                WHERE guild_id = ? AND user_id = ?
+            """, (amount, now, message.guild.id, message.author.id))
+            connection.commit()
+    finally:
+        connection.close()
+
+    check_economy_achievements(message.guild.id, message.author.id)
 
 
 # ==========================================
