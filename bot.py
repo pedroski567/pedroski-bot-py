@@ -40,12 +40,84 @@ XP_MESSAGE_COOLDOWN = 60
 XP_MIN_PER_MESSAGE = 5
 XP_MAX_PER_MESSAGE = 15
 
-# Profile titles shown by the bot (no Discord Nitro needed).
-SHOP_ITEMS = {
-    "1": {"name": "Elite Title", "price": 250, "title": "Elite"},
-    "2": {"name": "Legend Title", "price": 500, "title": "Legend"},
-    "3": {"name": "Champion Title", "price": 750, "title": "Champion"},
-}
+# Shop rarity prices (all prices are in Yukos).
+RARITY_PRICES = {"Common": 400, "Rare": 1000, "Epic": 3500, "Mythic": 7500, "Legendary": 12000}
+
+# IDs are permanent: users keep their purchases in SQLite across restarts.
+SHOP_ITEMS = {}
+def add_shop_item(item_id, name, category, rarity, item_type="collectible", title=None):
+    SHOP_ITEMS[item_id] = {
+        "name": name, "category": category, "rarity": rarity,
+        "price": RARITY_PRICES.get(rarity), "type": item_type, "title": title
+    }
+
+# Anime plushies: each character belongs to their own anime category.
+_anime = [
+    ("Quintessential Quintuplets", ["Ichika Nakano", "Nino Nakano", "Miku Nakano", "Yotsuba Nakano", "Itsuki Nakano"], "Rare"),
+    ("The Fragrant Flower", ["Kaoruko Waguri"], "Rare"),
+    ("Blue Box", ["Chinatsu Kano", "Hina Chono"], "Mythic"),
+    ("The Ramparts of Ice", ["Koyuki Hikawa", "Miki Azuma"], "Mythic"),
+    ("My Dress-Up Darling", ["Marin Kitagawa"], "Rare"),
+    ("Alya Sometimes Hides Her Feelings in Russian", ["Alya Mikhailovna Kujou", "Masha", "Yuki Suou"], "Rare"),
+    ("Bunny Girl Senpai", ["Mai Sakurajima"], "Epic"),
+    ("I Made Friends with the Second Prettiest Girl in My Class", ["Umi Asanagi"], "Epic"),
+    ("Darling in the FranXX", ["Zero Two"], "Epic"),
+    ("Chainsaw Man", ["Reze", "Power", "Makima"], "Legendary"),
+]
+for anime, characters, rarity in _anime:
+    for character in characters:
+        add_shop_item(f"AP-{len(SHOP_ITEMS)+1:02d}", character, f"Anime Plushies / {anime}", rarity)
+
+# Poetic quotes.
+_quotes = [
+    ("Your future is brilliant, until when they turn off the lights.", "Rare"),
+    ("The wise man acts like a fool to not receive work.", "Epic"),
+    ("If she leaves you for another, there's always her mother.", "Mythic"),
+    ("Nobody can use you if you were useless.", "Mythic"),
+    ("Don't give up on your dreams, continue sleeping.", "Epic"),
+    ("Climb into a mountain and pee on your enemies.", "Legendary"),
+    ("A monster under the bed doesn't scare you if you don't have one.", "Rare"),
+    ("If you fall climbing to a horse 7 times, buy a new horse.", "Rare"),
+    ("Don't run to success, he may notice you coming.", "Rare"),
+    ("Don't do today what you can do next year.", "Epic"),
+]
+for i, (quote, rarity) in enumerate(_quotes, 1):
+    add_shop_item(f"PQ-{i:02d}", quote, "Poetic Quotes", rarity)
+
+# Brainrot memes. Two entries are deliberately unavailable until their rarity is chosen.
+_brainrot = [
+    ("Meme SON", "Epic"), ("Tsundere", "Epic"),
+    ("My Mom Is Kinda Homeless (Speed's Live)", "Rare"),
+    ("Pedroski Dictador", "Legendary"), ("Juan Carlos 0/11 (Brawl Stars)", "Epic"),
+    ("FalleN Rush B Tactic (CS2)", None), ("Partryk", "Rare"),
+    ("Sneaky Golem in the Pocket (Clash Royale)", None),
+    ("Stay in Character (Backrooms Movie)", "Mythic"),
+    ("He Sacrifices the Rooooook (GothamChess)", "Mythic"),
+]
+for i, (name, rarity) in enumerate(_brainrot, 1):
+    add_shop_item(f"BM-{i:02d}", name, "Brainrot Memes", rarity)
+
+# People collectibles.
+_people = [("Pedroski", "Legendary"), ("Rudo", "Legendary"), ("Bonza", "Mythic"),
+           ("CravoMan", "Epic"), ("Dyns", "Mythic"), ("OLeanBS", "Epic"), ("Rafadasgomax", "Epic")]
+for i, (name, rarity) in enumerate(_people, 1):
+    add_shop_item(f"PE-{i:02d}", name, "People", rarity)
+
+# Profile titles are a separate shop category.
+_titles = [
+    ("Peak Existence", "Legendary"), ("Untouchable Aura", "Epic"),
+    ("The Original", "Mythic"), ("Walking Red Flag", "Common"),
+    ("CEO of Overthinking", "Epic"), ("The GC Problem", "Common"),
+    ("WiFi Addict", "Common"), ("Born Different", "Rare"),
+    ("Living Legend", "Epic"), ("Crowned in Chaos", "Common"),
+    ("Beautiful Disaster", "Common"), ("WiFi's Chosen One", "Rare"),
+    ("Unpaid Main Character", "Rare"), ("Brainrot Overlord", "Common"),
+    ("Heaven's Favorite", "Mythic"),
+]
+# Common titles have no price tier yet; keep them unavailable rather than inventing a price.
+for i, (name, rarity) in enumerate(_titles, 1):
+    add_shop_item(f"TI-{i:02d}", name, "Titles", rarity, "title", name)
+
 
 
 # ==========================================
@@ -176,6 +248,16 @@ def initialize_database():
         connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_transactions_user
             ON economy_transactions (guild_id, user_id, created_at)
+        """)
+
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS user_collection (
+                guild_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                item_id TEXT NOT NULL,
+                purchased_at REAL NOT NULL,
+                PRIMARY KEY (guild_id, user_id, item_id)
+            )
         """)
 
         connection.execute("""
@@ -764,7 +846,7 @@ async def on_ready():
 @bot.event
 async def on_message(message):
 
-    if not message.author.bot and message.guild is not None:
+    if not message.author.bot and not message.webhook_id and message.guild is not None:
 
         if message.channel.id in CHANNEL_IDS:
 
@@ -850,11 +932,12 @@ async def help_command(ctx):
     embed.add_field(
         name="Economy and XP",
         value=(
-            "`!balance [member]` - Check Coins\n"
-            "`!dailycoins` - Claim 50-100 Coins every 24 hours\n"
+            "`!balance [member]` - Check Yukos\n"
+            "`!dailyyukos` - Claim 50-100 Yukos every 24 hours\n"
             "`!transfer @member amount [reason]` - Admins only\n"
-            "`!shop` - View available items\n"
+            "`!shop [category]` - View shop categories/items\n"
             "`!buy item_id` - Buy a shop item\n"
+            "`!collection [member]` - View owned collectibles\n"
             "`!transactions [member]` - View transaction history\n"
             "`!rank [member]` - View XP and level\n"
             "`!leaderboard` - View XP rankings\n"
@@ -951,7 +1034,7 @@ async def profile_command(
     )
 
     economy_user = ensure_economy_user(ctx.guild.id, member.id)
-    embed.add_field(name="Coins", value=f"{economy_user['coins']:,}", inline=True)
+    embed.add_field(name="Yukos", value=f"{economy_user['coins']:,}", inline=True)
     embed.add_field(name="Level", value=str(get_level(economy_user["xp"])), inline=True)
     if economy_user["profile_title"]:
         embed.add_field(name="Title", value=economy_user["profile_title"], inline=True)
@@ -1448,16 +1531,16 @@ async def balance_command(ctx, member: discord.Member = None):
     user = ensure_economy_user(ctx.guild.id, member.id)
     embed = discord.Embed(
         title=f"💰 {member.display_name}'s Balance",
-        description=f"**{user['coins']:,} Coins**",
+        description=f"**{user['coins']:,} Yukos**",
         color=discord.Color.gold()
     )
     embed.set_thumbnail(url=member.display_avatar.url)
     await ctx.send(embed=embed)
 
 
-@bot.command(name="dailycoins")
+@bot.command(name="dailyyukos")
 @commands.guild_only()
-async def dailycoins_command(ctx):
+async def dailyyukos_command(ctx):
     user = ensure_economy_user(ctx.guild.id, ctx.author.id)
     now = time.time()
     remaining = 24 * 60 * 60 - (now - user["last_daily"])
@@ -1479,7 +1562,7 @@ async def dailycoins_command(ctx):
             WHERE guild_id = ? AND user_id = ?
         """, (reward, now, streak, ctx.guild.id, ctx.author.id))
         add_transaction(ctx.guild.id, ctx.author.id, reward, "daily",
-                        "Daily coin reward", connection=connection)
+                        "Daily Yukos reward", connection=connection)
         connection.commit()
     except Exception:
         connection.rollback()
@@ -1489,7 +1572,7 @@ async def dailycoins_command(ctx):
 
     unlocked = check_economy_achievements(ctx.guild.id, ctx.author.id)
     updated = ensure_economy_user(ctx.guild.id, ctx.author.id)
-    result = f"🎁 You received **{reward} Coins**! Your balance is now **{updated['coins']:,} Coins**."
+    result = f"🎁 You received **{reward} Yukos**! Your balance is now **{updated['coins']:,} Yukos**."
     if "loyal_member" in unlocked:
         result += "\n🏆 Achievement unlocked: **Loyal Member**!"
     if "rich_player" in unlocked:
@@ -1530,7 +1613,7 @@ async def transfer_command(ctx, member: discord.Member, amount: int, *, reason="
 
     check_economy_achievements(ctx.guild.id, member.id)
     await ctx.send(
-        f"💰 {member.mention} received **{amount:,} Coins** from an administrator.\n"
+        f"💰 {member.mention} received **{amount:,} Yukos** from an administrator.\n"
         f"Reason: {reason}",
         allowed_mentions=discord.AllowedMentions(users=False)
     )
@@ -1538,54 +1621,65 @@ async def transfer_command(ctx, member: discord.Member, amount: int, *, reason="
 
 @bot.command(name="shop")
 @commands.guild_only()
-async def shop_command(ctx):
-    embed = discord.Embed(
-        title="🛒 Community Shop",
-        description="These profile titles appear on your bot profile. No Discord Nitro is needed.",
-        color=discord.Color.blurple()
-    )
-    for item_id, item in SHOP_ITEMS.items():
-        embed.add_field(
-            name=f"#{item_id} — {item['name']}",
-            value=f"**{item['price']:,} Coins**",
-            inline=True
-        )
-    embed.set_footer(text="Use !buy <item_id> to purchase an item.")
+async def shop_command(ctx, *, category: str = None):
+    categories = sorted({item["category"] for item in SHOP_ITEMS.values()})
+    if category is None:
+        embed = discord.Embed(title="🛒 Community Shop", description="Choose a category with `!shop <category>`.\n" + "\n".join(f"• {name}" for name in categories), color=discord.Color.blurple())
+        embed.set_footer(text="Use !shop Anime Plushies, !shop People, !shop Titles, etc.")
+        await ctx.send(embed=embed)
+        return
+
+    normalized = category.casefold()
+    matches = [(item_id, item) for item_id, item in SHOP_ITEMS.items()
+               if item["category"].casefold() == normalized or item["category"].split(" / ")[0].casefold() == normalized]
+    if not matches:
+        await ctx.send("❌ Category not found. Use `!shop` to see categories.")
+        return
+
+    embed = discord.Embed(title=f"🛒 {category}", color=discord.Color.blurple())
+    for item_id, item in matches:
+        price = f"{item['price']:,} Yukos" if item["price"] is not None else "Price/rarity pending"
+        rarity = item["rarity"] or "Pending"
+        embed.add_field(name=f"{item_id} — {item['name']}", value=f"**{rarity}** · {price}", inline=False)
+    embed.set_footer(text="Use !buy <item_id> to purchase. Anime characters are grouped under their anime.")
     await ctx.send(embed=embed)
 
 
 @bot.command(name="buy")
 @commands.guild_only()
 async def buy_command(ctx, item_id: str):
-    item = SHOP_ITEMS.get(item_id)
+    item = SHOP_ITEMS.get(item_id.upper())
     if not item:
-        await ctx.send("❌ That item does not exist. Use `!shop` to see item IDs.")
+        await ctx.send("❌ Item not found. Use `!shop` to browse the store.")
+        return
+    if item["price"] is None:
+        await ctx.send("⏳ This item is not available yet because its price or rarity has not been finalized.")
         return
 
     ensure_economy_user(ctx.guild.id, ctx.author.id)
     connection = get_database()
     try:
         connection.execute("BEGIN IMMEDIATE")
-        user = connection.execute("""
-            SELECT coins FROM economy_users
-            WHERE guild_id = ? AND user_id = ?
-        """, (ctx.guild.id, ctx.author.id)).fetchone()
-
+        owned = connection.execute("SELECT 1 FROM user_collection WHERE guild_id=? AND user_id=? AND item_id=?",
+                                   (ctx.guild.id, ctx.author.id, item_id.upper())).fetchone()
+        if owned:
+            connection.rollback()
+            await ctx.send("❌ You already own this item.")
+            return
+        user = connection.execute("SELECT coins FROM economy_users WHERE guild_id=? AND user_id=?",
+                                  (ctx.guild.id, ctx.author.id)).fetchone()
         if not user or user["coins"] < item["price"]:
             connection.rollback()
-            await ctx.send("❌ You do not have enough Coins.")
+            await ctx.send("❌ You do not have enough Yukos.")
             return
-
-        connection.execute("""
-            UPDATE economy_users
-            SET coins = coins - ?, total_spent = total_spent + ?,
-                total_purchases = total_purchases + 1, profile_title = ?
-            WHERE guild_id = ? AND user_id = ?
-        """, (item["price"], item["price"], item["title"], ctx.guild.id, ctx.author.id))
-        add_transaction(
-            ctx.guild.id, ctx.author.id, -item["price"], "purchase",
-            f"Purchased {item['name']}", connection=connection
-        )
+        connection.execute("UPDATE economy_users SET coins=coins-?, total_spent=total_spent+?, total_purchases=total_purchases+1 WHERE guild_id=? AND user_id=?",
+                           (item["price"], item["price"], ctx.guild.id, ctx.author.id))
+        connection.execute("INSERT INTO user_collection (guild_id,user_id,item_id,purchased_at) VALUES (?,?,?,?)",
+                           (ctx.guild.id, ctx.author.id, item_id.upper(), time.time()))
+        if item["type"] == "title":
+            connection.execute("UPDATE economy_users SET profile_title=? WHERE guild_id=? AND user_id=?",
+                               (item["title"], ctx.guild.id, ctx.author.id))
+        add_transaction(ctx.guild.id, ctx.author.id, -item["price"], "purchase", f"Purchased {item['name']}", connection=connection)
         connection.commit()
     except Exception:
         connection.rollback()
@@ -1594,15 +1688,40 @@ async def buy_command(ctx, item_id: str):
         connection.close()
 
     first_purchase = unlock_achievement(ctx.guild.id, ctx.author.id, "first_purchase")
-    newly_unlocked = check_economy_achievements(ctx.guild.id, ctx.author.id)
-    response = f"✅ You purchased **{item['name']}** for **{item['price']:,} Coins**!\nYour profile title is now **{item['title']}**."
+    unlocked = check_economy_achievements(ctx.guild.id, ctx.author.id)
+    response = f"✅ You purchased **{item['name']}** ({item['rarity']}) for **{item['price']:,} Yukos**!"
+    if item["type"] == "title":
+        response += f"\nYour profile title is now **{item['title']}**."
     if first_purchase:
         response += "\n🏆 Achievement unlocked: **First Purchase**!"
-    if "collector" in newly_unlocked:
-        response += "\n🏆 Achievement unlocked: **Collector**!"
-    if "big_spender" in newly_unlocked:
-        response += "\n🏆 Achievement unlocked: **Big Spender**!"
+    for key, name in (("collector", "Collector"), ("big_spender", "Big Spender")):
+        if key in unlocked:
+            response += f"\n🏆 Achievement unlocked: **{name}**!"
     await ctx.send(response)
+
+
+@bot.command(name="collection")
+@commands.guild_only()
+async def collection_command(ctx, member: discord.Member = None):
+    member = member or ctx.author
+    ensure_economy_user(ctx.guild.id, member.id)
+    connection = get_database()
+    try:
+        rows = connection.execute("SELECT item_id FROM user_collection WHERE guild_id=? AND user_id=? ORDER BY purchased_at",
+                                  (ctx.guild.id, member.id)).fetchall()
+    finally:
+        connection.close()
+    if not rows:
+        await ctx.send(f"📦 **{member.display_name}** has no collectibles yet. Use `!shop` to browse.")
+        return
+    lines = []
+    for row in rows:
+        item = SHOP_ITEMS.get(row["item_id"])
+        if item:
+            lines.append(f"• **{item['name']}** — {item['category']} ({item['rarity'] or 'Pending'})")
+    embed = discord.Embed(title=f"📦 {member.display_name}'s Collection", description="\n".join(lines), color=discord.Color.blurple())
+    embed.set_footer(text=f"{len(lines)} collectible(s) owned")
+    await ctx.send(embed=embed)
 
 
 @bot.command(name="transactions")
@@ -1634,7 +1753,7 @@ async def transactions_command(ctx, member: discord.Member = None):
             sign = "+" if amount > 0 else ""
             stamp = datetime.fromtimestamp(row["created_at"], tz=timezone.utc)
             relative = discord.utils.format_dt(stamp, style="R")
-            lines.append(f"**{sign}{amount:,} Coins** — {row['description']} ({relative})")
+            lines.append(f"**{sign}{amount:,} Yukos** — {row['description']} ({relative})")
         embed.description = "\n".join(lines)
     await ctx.send(embed=embed)
 
@@ -1697,9 +1816,9 @@ async def achievements_command(ctx, member: discord.Member = None):
     names = {
         "first_purchase": ("First Purchase", "Make your first shop purchase."),
         "collector": ("Collector", "Buy 5 shop items."),
-        "rich_player": ("Rich Player", "Reach a balance of 1,000 Coins."),
-        "big_spender": ("Big Spender", "Spend 5,000 Coins in the shop."),
-        "loyal_member": ("Loyal Member", "Claim daily Coins 7 days in a row."),
+        "rich_player": ("Rich Player", "Reach a balance of 1,000 Yukos."),
+        "big_spender": ("Big Spender", "Spend 5,000 Yukos in the shop."),
+        "loyal_member": ("Loyal Member", "Claim daily Yukos 7 days in a row."),
         "level_10": ("Level Up", "Reach level 10."),
         "veteran": ("Veteran", "Reach level 25."),
     }
