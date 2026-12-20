@@ -18,10 +18,7 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 if not TOKEN:
     raise RuntimeError("DISCORD_TOKEN is not configured")
 
-# Channel where keyword pings are detected
-CHANNEL_IDS = {
-    1577598629999415347,
-}
+# Keyword pings are checked in every server text channel.
 
 # Player Finder destination channel
 FINDER_CHANNEL_ID = 1577737923971911762
@@ -846,40 +843,36 @@ async def on_ready():
 @bot.event
 async def on_message(message):
 
-    if not message.author.bot and not message.webhook_id and message.guild is not None:
+    # Ignore bots and webhooks for automatic game-role pings, but always
+    # process normal user commands below.
+    if (
+        not message.author.bot
+        and not message.webhook_id
+        and message.guild is not None
+    ):
+        content = message.content.lower()
 
-        if message.channel.id in CHANNEL_IDS:
+        for embed in message.embeds:
+            content += " " + (embed.title or "").lower()
+            content += " " + (embed.description or "").lower()
 
-            content = message.content.lower()
+            for field in embed.fields:
+                content += " " + field.name.lower()
+                content += " " + field.value.lower()
 
-            for embed in message.embeds:
-
-                content += " " + (embed.title or "").lower()
-                content += " " + (embed.description or "").lower()
-
-                for field in embed.fields:
-                    content += " " + field.name.lower()
-                    content += " " + field.value.lower()
-
-            for game, keywords in GAME_KEYWORDS.items():
-
-                if any(keyword in content for keyword in keywords):
-
-                    role = message.guild.get_role(
-                        GAME_ROLES[game]
+        for game, keywords in GAME_KEYWORDS.items():
+            if any(keyword in content for keyword in keywords):
+                role = message.guild.get_role(GAME_ROLES[game])
+                if role:
+                    await message.channel.send(
+                        role.mention,
+                        allowed_mentions=discord.AllowedMentions(
+                            roles=True,
+                            everyone=False
+                        )
                     )
 
-                    if role:
-
-                        await message.channel.send(
-                            role.mention,
-                            allowed_mentions=discord.AllowedMentions(
-                                roles=True,
-                                everyone=False
-                            )
-                        )
-
-    # Keep prefix commands working
+    # Commands work in every channel where the bot can read and reply.
     await bot.process_commands(message)
 
 
