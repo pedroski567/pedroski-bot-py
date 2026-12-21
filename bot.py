@@ -850,18 +850,22 @@ async def on_message(message):
         and not message.webhook_id
         and message.guild is not None
     ):
-        content = message.content.lower()
+        # casefold() makes matching independent of uppercase/lowercase.
+        # Search both normal message text and text inside embeds.
+        content = message.content.casefold()
 
         for embed in message.embeds:
-            content += " " + (embed.title or "").lower()
-            content += " " + (embed.description or "").lower()
+            content += " " + (embed.title or "").casefold()
+            content += " " + (embed.description or "").casefold()
 
             for field in embed.fields:
-                content += " " + field.name.lower()
-                content += " " + field.value.lower()
+                content += " " + field.name.casefold()
+                content += " " + field.value.casefold()
 
+        # Check every game's keywords independently. A message can ping
+        # more than one game role if it mentions more than one game.
         for game, keywords in GAME_KEYWORDS.items():
-            if any(keyword in content for keyword in keywords):
+            if any(keyword.casefold() in content for keyword in keywords):
                 role = message.guild.get_role(GAME_ROLES[game])
                 if role:
                     await message.channel.send(
